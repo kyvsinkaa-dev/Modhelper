@@ -43,6 +43,7 @@ public class ModHelper implements ClientModInitializer {
 
     private void handle(String nick, String text) {
         MinecraftClient client = MinecraftClient.getInstance();
+        if (nick.equalsIgnoreCase(client.getSession().getUsername())) return;
         Detector.Hit hit = detector.check(nick, text, System.currentTimeMillis());
         if (hit == null) return;
 

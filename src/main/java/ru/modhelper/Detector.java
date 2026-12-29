@@ -57,17 +57,51 @@ public class Detector {
         return out.toString().trim();
     }
 
+    private static final String NEGATION = "(?iU)\\b(?:я|ты|он|она)\\s+не\\s+\\p{L}+";
+
+    /** "д е б и л" и "де.бил" превращает в "дебил". */
+    static String unmask(String s) {
+        return s.replaceAll("(?U)(?<=\\p{L})[.\\-_*]+(?=\\p{L})", "")
+                .replaceAll("(?U)(?<=(?<!\\p{L})\\p{L})\\s+(?=\\p{L}(?!\\p{L}))", "");
+    }
+
+    /** Одинаковые или почти одинаковые сообщения (для длинных допускается 20% отличий). */
+    static boolean similar(String a, String b) {
+        if (a.equals(b)) return true;
+        int max = Math.max(a.length(), b.length());
+        if (Math.min(a.length(), b.length()) < 8 || max > 256) return false;
+        int[] row = new int[b.length() + 1];
+        for (int j = 0; j <= b.length(); j++) row[j] = j;
+        for (int i = 1; i <= a.length(); i++) {
+            int diag = row[0];
+            row[0] = i;
+            for (int j = 1; j <= b.length(); j++) {
+                int up = row[j];
+                row[j] = Math.min(Math.min(up, row[j - 1]) + 1,
+                        diag + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1));
+                diag = up;
+            }
+        }
+        return row[b.length()] * 5 <= max;
+    }
+
     public Hit check(String nick, String text, long now) {
         Deque<Sent> d = history.computeIfAbsent(nick, k -> new ArrayDeque<>());
         String key = text.toLowerCase().trim();
         d.addLast(new Sent(key, now));
         while (!d.isEmpty() && (now - d.peekFirst().at() > 30_000 || d.size() > 10)) d.removeFirst();
 
-        String norm = normalize(text);
-        for (Rule r : rules)
-            if (r.pattern().matcher(norm).find() || r.pattern().matcher(text).find()) return r.hit();
+        String clean = text.replaceAll(NEGATION, " ")
+            .replaceAll("(?i)https?://(?:www\\.)?(?:imgur\\.com|i\\.imgur\\.com|prnt\\.sc|prntscr\\.com)/\\S*", " ");
+        String norm = normalize(clean);
+        String glued = unmask(norm);
+        for (Rule r : rules) {
+            if (r.pattern().matcher(norm).find() || r.pattern().matcher(clean).find()) return r.hit();
+            // склеенный текст не годится для рекламы: в ней точки важны
+            if (!r.hit().point().equals("2.6") && r.pattern().matcher(glued).find()) return r.hit();
+        }
 
-        if (d.stream().filter(x -> x.text().equals(key)).count() >= 3) return flood("Флуд (повторы)");
+        if (d.stream().filter(x -> similar(x.text(), key)).count() >= 3) return flood("Флуд (повторы)");
         if (key.matches(".*([^0-9\\s])\\1{7,}.*")) return flood("Флуд (набор символов)");
         long letters = text.chars().filter(Character::isLetter).count();
         long upper = text.chars().filter(Character::isUpperCase).count();

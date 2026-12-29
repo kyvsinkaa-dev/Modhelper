@@ -69,7 +69,7 @@ public class ModHelper implements ClientModInitializer {
     }
 
     private static List<String> loadRules() {
-        Path file = FabricLoader.getInstance().getConfigDir().resolve("modhelper-rules.txt");
+        Path file = FabricLoader.getInstance().getConfigDir().resolve("modhelper-rules-v3.txt");
         try {
             if (Files.notExists(file)) Files.write(file, Detector.DEFAULT_RULES, StandardCharsets.UTF_8);
             return Files.readAllLines(file, StandardCharsets.UTF_8);

@@ -4,7 +4,15 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.util.ScreenshotRecorder;
+import org.lwjgl.glfw.GLFW;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
@@ -16,10 +24,22 @@ public class ModHelper implements ClientModInitializer {
     // Можно добавить срок и причину: "/push {nick} {time} {reason}"
     private static final String COMMAND = "/push {nick}";
     private Detector detector;
+    private KeyBinding muteKey;
+    /** Последние обнаруженные нарушения, самое новое первым. */
+    private final Deque<PendingHit> pending = new ArrayDeque<>();
+    private record PendingHit(String nick, String command, Detector.Hit hit) {}
 
     @Override
     public void onInitializeClient() {
         detector = new Detector(loadRules());
+
+        // Клавиша настраивается в Настройки -> Управление -> Клавиши управления -> ModHelper
+        muteKey = net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper.registerKeyBinding(new KeyBinding(
+                "key.modhelper.mute", InputUtil.Type.KEYSYM, GLFW.GLFW_KEY_G, "key.categories.modhelper"));
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            while (muteKey.wasPressed()) pushLatest(client);
+        });
 
         ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> mc.send(() -> {
             if (mc.player != null) mc.player.sendMessage(
@@ -49,6 +69,9 @@ public class ModHelper implements ClientModInitializer {
 
         String command = COMMAND.replace("{nick}", nick)
                 .replace("{time}", hit.time()).replace("{reason}", hit.point());
+        pending.addFirst(new PendingHit(nick, command, hit));
+        while (pending.size() > 5) pending.removeLast();
+        saveViolationScreenshot(client, nick, hit);
 
         MutableText button = Text.literal(" [ЗАМУТИТЬ]").styled(s -> s
                 .withColor(Formatting.GREEN).withBold(true)
@@ -67,6 +90,26 @@ public class ModHelper implements ClientModInitializer {
         client.send(() -> {
             if (client.player != null) client.player.sendMessage(alert, false);
         });
+    }
+
+    /** По нажатию клавиши подставляет в чат команду на последнее найденное нарушение. */
+    private void pushLatest(MinecraftClient client) {
+        if (pending.isEmpty() || client.player == null) return;
+        PendingHit p = pending.peekFirst();
+        client.setScreen(new net.minecraft.client.gui.screen.ChatScreen(p.command()));
+    }
+
+    /** Скриншот чата сразу при обнаружении нарушения, для доказательства. */
+    private void saveViolationScreenshot(MinecraftClient client, String nick, Detector.Hit hit) {
+        try {
+            Path dir = FabricLoader.getInstance().getGameDir().resolve("modhelper-screens");
+            Files.createDirectories(dir);
+            String name = (System.currentTimeMillis() + "_" + nick + "_" + hit.point())
+                    .replaceAll("[^A-Za-z0-9_.-]", "_") + ".png";
+            if (client.getFramebuffer() != null) {
+                ScreenshotRecorder.saveScreenshot(dir.toFile(), name, client.getFramebuffer(), text -> {});
+            }
+        } catch (IOException ignored) {}
     }
 
     private static List<String> loadRules() {

@@ -6,6 +6,7 @@ import java.nio.file.*;
 import java.util.List;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.text.*;
@@ -19,6 +20,11 @@ public class ModHelper implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         detector = new Detector(loadRules());
+
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, mc) -> mc.send(() -> {
+            if (mc.player != null) mc.player.sendMessage(
+                    Text.literal("[ModHelper] мод включён").formatted(Formatting.GREEN), false);
+        }));
 
         // Чат от плагинов сервера (системные сообщения)
         ClientReceiveMessageEvents.GAME.register((message, overlay) -> {
@@ -37,7 +43,6 @@ public class ModHelper implements ClientModInitializer {
 
     private void handle(String nick, String text) {
         MinecraftClient client = MinecraftClient.getInstance();
-        if (nick.equalsIgnoreCase(client.getSession().getUsername())) return;
         Detector.Hit hit = detector.check(nick, text, System.currentTimeMillis());
         if (hit == null) return;
 

@@ -24,7 +24,7 @@ public class Detector {
     private final List<Rule> rules = new ArrayList<>();
     private final Map<String, Deque<Sent>> history = new HashMap<>();
     private static final Pattern CHAT = Pattern.compile(
-        "^(?:.*?[\\s\\]\\|<])??([A-Za-z0-9_]{3,16})(?:\\s*\\[[^\\]]*\\])?\\s*[:»➥>→]\\s+(.+)$");
+        "^(?:.*?[\\s\\]\\|<])??([A-Za-z0-9_]{3,16})(?:\\s*\\[[^\\]]*\\])?\\s*[:»➥>→⇨➜➤›≫▶⮚]\\s+(.+)$");
 
     public Detector(List<String> lines) {
         for (String s : lines) {
